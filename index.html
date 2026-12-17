@@ -1223,7 +1223,8 @@ function invCostoHuespedDia(datos){ const PO=invPctOtros(); const hu=invHuespede
   const R=invResumenCostos(datos||[]); const gasto=R.totHotel.gasto;
   const neg=R.hotel.some(x=>x.gasto!==null && x.gasto<0);
   const con=R.hotel.filter(x=>x.cpp!==null); const cph=con.length?con.reduce((t,x)=>t+x.cpp,0):null;
-  return {hu, gasto, neg, pct:PO, cph, otros:cph===null?null:cph*PO, total:cph===null?null:cph*(1+PO), gastoOtros:gasto*PO, gastoTotal:gasto*(1+PO), nCalc:con.length, nHotel:R.hotel.length}; }
+  let ot=0, gOt=0; for(const x of R.hotel){ const p=invPctBodega(x.b.codigo); if(x.cpp!==null) ot+=x.cpp*p; if(x.gasto!==null) gOt+=x.gasto*p; }
+  return {hu, gasto, neg, pct:PO, pctTxt:invPctTxt(), cph, otros:cph===null?null:ot, total:cph===null?null:cph+ot, gastoOtros:gOt, gastoTotal:gasto+gOt, nCalc:con.length, nHotel:R.hotel.length}; }
 /* Nota para reportes de un día del período ya emitido a Gerencia. */
 function invNotaEmitido(fecha){ return invEnPeriodoEmitido(fecha) ? `Cifras del reporte "${INV_PERIODO_EMITIDO.nombre}": quedan fijas tal como se enviaron.` : ""; }
 function invDinero(n){ if(n===null||n===undefined||isNaN(+n)) return "—"; const v=Math.round((+n)*100)/100; return (v<0?"-$":"$")+Math.abs(v).toFixed(2); }
@@ -1607,7 +1608,8 @@ async function invExcelDia(fecha, datos){
   const CH = invCostoHuespedDia(datos);
   const fSub=f; totalR("SUBTOTAL A&B HOTEL (inventario)", h0, h1, RC.totHotel.gasto, null, false);
   wsR.getCell(fSub,1).value="SUMA A&B POR PAX HOTEL (inventario)"; wsR.getCell(fSub,6).value=xlF(h1>=h0?`SUM(F${h0}:F${h1})`:"0", CH.cph===null?0:CH.cph); wsR.getCell(fSub,6).numFmt=XL.dinero;
-  const fPc=f; const tp=xlFila(wsR,f++,colsR,[`Otros ítems (+${Math.round(CH.pct*100)}%)`,"Porcentaje:",CH.pct,null, xlF(`E${fSub}*C${fPc}`,CH.gastoOtros), xlF(`IFERROR(F${fSub}*C${fPc},"")`,CH.otros===null?"":CH.otros),null,null,null],{bg:"FFFCEBD9",color:"FF8A4B12"});
+  const pRows=RC.hotel.map((x,i)=>({r:h0+i, p:invPctBodega(x.b.codigo)}));
+  const fPc=f; const tp=xlFila(wsR,f++,colsR,[`Otros ítems (${CH.pctTxt})`,"Por bodega","",null, xlF(pRows.length?pRows.map(o=>`E${o.r}*${o.p}`).join("+"):"0",CH.gastoOtros), xlF(`IFERROR(${pRows.length?pRows.map(o=>`N(F${o.r})*${o.p}`).join("+"):"0"},"")`,CH.otros===null?"":CH.otros),null,null,null],{bg:"FFFCEBD9",color:"FF8A4B12"});
   tp.getCell(3).numFmt="0%"; tp.getCell(2).alignment={horizontal:"right"};
   const fTo=f; const tt=xlFila(wsR,f++,colsR,["COSTO POR HUÉSPED DEL DÍA (con otros ítems)","","",null, xlF(`E${fSub}+E${fPc}`,CH.gastoTotal), xlF(`IFERROR(F${fSub}+F${fPc},"")`,CH.total===null?"":CH.total),null,null,null],{bg:XL.azulClaro,bold:true});
   tt.eachCell(c=>{ c.border={top:{style:"medium",color:{argb:XL.azul}},bottom:{style:"medium",color:{argb:XL.azul}}}; }); tt.height=22;
@@ -1649,7 +1651,7 @@ function invEmailCostos(fecha, datos){
     <table style="border-collapse:collapse;width:100%;max-width:900px"><thead><tr><th ${th}>Bodega</th><th ${th}>Estado</th><th ${thr}>PAX</th><th ${thr}>Gasto del día</th><th ${thr}>Costo por PAX</th></tr></thead>
     <tbody>${R.hotel.map(x=>fila(x,"PAX")).join("")}</tbody>
     <tfoot><tr style="background:#f5f3ee"><td ${td}><b>Suma A&amp;B por pax (inventario)</b></td><td ${td}></td><td ${tdr}>${CH.nCalc} de ${CH.nHotel} bodegas</td><td ${tdr}><b>${invDinero(CH.gasto)}</b></td><td ${tdr}><b>${invDinero(CH.cph)}</b></td></tr>
-    <tr><td ${td}>Otros ítems (+${Math.round(CH.pct*100)}%)</td><td ${td}></td><td ${tdr}></td><td ${tdr}>${invDinero(CH.gastoOtros)}</td><td ${tdr}>${invDinero(CH.otros)}</td></tr>
+    <tr><td ${td}>Otros ítems (${CH.pctTxt})</td><td ${td}></td><td ${tdr}></td><td ${tdr}>${invDinero(CH.gastoOtros)}</td><td ${tdr}>${invDinero(CH.otros)}</td></tr>
     <tr><td ${tf}><b>TOTAL</b></td><td ${tf}></td><td ${tfr}></td><td ${tfr}><b>${invDinero(CH.gastoTotal)}</b></td><td ${tfr}><b>${invDinero(CH.total)}</b></td></tr></tfoot></table>
     <p style="color:#5c6b6e;font-size:12px;margin:4px 0 0">En las filas de totales, la última columna es el <b>costo por huésped del día</b> = suma de los costos por PAX de las bodegas del hotel (cada una ÷ su base: Cocina Central almuerzo + cena; Plaza Paraíso desayuno; Chiringuito y Sunset Suministros personas atendidas adultos + niños; Sunset Bebidas personas atendidas adultos). Una bodega sin personas no suma ese día. Otros ítems = ${Math.round(CH.pct*100)}% por costos del todo incluido que no pasan por el inventario.${CH.neg?' <b style="color:#b3261e">Ojo: hay bodegas con gasto negativo; el costo del día no es confiable hasta corregirlas.</b>':""}</p>
     <h3 style="margin:18px 0 4px;font-size:15px;color:#1f4e5f">La Almeja Playera — ticket promedio (aparte, no se suma al hotel)</h3>
@@ -1763,6 +1765,13 @@ function invFechasEntre(ini,n){ const a=[]; for(let i=0;i<n;i++) a.push(sumaDias
    inventario (Gerencia, 05/11/2026): +35% sobre el costo A&B por huésped.
    Se puede cambiar en INV_CFG.alertas.pctOtrosItems (0.35 = 35%). */
 function invPctOtros(){ const a=INV_CFG.alertas||{}; const v=a.pctOtrosItems; return (v!==undefined&&v!==null&&v!==""&&!isNaN(+v)) ? +v : 0.35; }
+/* Gerencia, 17/12/2026: Sunset Bar Bebidas (08) y Sunset Bar Suministros (16)
+   llevan 3% de otros ítems; las demás bodegas del hotel, 35%. El % se aplica al
+   costo por pax de CADA bodega. Se puede cambiar en INV_CFG.alertas.pctOtrosSunset. */
+const INV_PCT_OTROS_BAJO=["08","16"];
+function invPctOtrosBajo(){ const a=INV_CFG.alertas||{}; const v=a.pctOtrosSunset; return (v!==undefined&&v!==null&&v!==""&&!isNaN(+v)) ? +v : 0.03; }
+function invPctBodega(cod){ return INV_PCT_OTROS_BAJO.includes(String(cod)) ? invPctOtrosBajo() : invPctOtros(); }
+function invPctTxt(){ return `${Math.round(invPctOtros()*100)}% comida · ${Math.round(invPctOtrosBajo()*100)}% Sunset Bar`; }
 function invEstadoReg(r){ return r?(r.cerrado?(r.aprobado===true?"Cerrado y aprobado":"Cerrado, por aprobar"):"Sin cerrar"):"Sin registro"; }
 function invHuespedesBase(datos){ const x=datos.find(y=>y.b.codigo===INV_BODEGA_HUESPEDES); if(!x||!x.r) return 0;
   return Math.max(0,...(x.r.servicios||[]).map(s=>(+s.adultos||0)+(+s.ninos||0))); }
@@ -1826,7 +1835,8 @@ function invCalcDesdeTotales(o, bodegas){
   const cpb={}; for(const b of bodegas) cpb[b.codigo]=o.pax[b.codigo]?(o.g[b.codigo]||0)/o.pax[b.codigo]:null;
   const con=hotel.filter(b=>cpb[b.codigo]!==null); const cph=con.length?con.reduce((t,b)=>t+cpb[b.codigo],0):null;
   const gh=sm(hotel,o.g), rg=sm(rest,o.g), rt=sm(rest,o.pax);
-  return {...o, cpb, nCalc:con.length, gastoHotel:gh, cph, restGasto:rg, restTickets:rt, cpt: rt? rg/rt : null, ventaTot:sm(bodegas,o.venta), mpHotel:sm(hotel,o.mp||{})};
+  let ot=0, gOt=0; for(const b of hotel){ const p=invPctBodega(b.codigo); if(cpb[b.codigo]!==null) ot+=cpb[b.codigo]*p; gOt+=(o.g[b.codigo]||0)*p; }
+  return {...o, cpb, nCalc:con.length, gastoHotel:gh, cph, otros:cph===null?null:ot, cphTot:cph===null?null:cph+ot, gastoOtros:gOt, restGasto:rg, restTickets:rt, cpt: rt? rg/rt : null, ventaTot:sm(bodegas,o.venta), mpHotel:sm(hotel,o.mp||{})};
 }
 /* Varias semanas juntas (promedio): gasto total ÷ personas totales por bodega. */
 function invCalcVarias(S, bodegas){ const t={ini:S.length?S[0].ini:"", fin:S.length?S[S.length-1].fin:"", hd:0, dv:0, dc:0, g:{}, pax:{}, venta:{}, merma:{}, mp:{}};
@@ -1836,6 +1846,9 @@ function invCalcVarias(S, bodegas){ const t={ini:S.length?S[0].ini:"", fin:S.len
    cada bodega del hotel que tuvo personas ese día; null si ninguna tuvo. */
 function invCphDia(d, bodegas){ const h=bodegas.filter(b=>!b.rest).map(b=>b.codigo); let t=0, n=0;
   for(const x of d.filas){ if(h.includes(x.cod) && x.pax){ t+=x.gasto/x.pax; n++; } } return n?t:null; }
+/* Igual, pero con los otros ítems de cada bodega (35% / 3% Sunset). */
+function invCphDiaTot(d, bodegas){ const h=bodegas.filter(b=>!b.rest).map(b=>b.codigo); let t=0, n=0;
+  for(const x of d.filas){ if(h.includes(x.cod) && x.pax){ t+=x.gasto/x.pax*(1+invPctBodega(x.cod)); n++; } } return n?t:null; }
 /* Huéspedes promedio por día CON clientes y días de operación proyectados al mes
    (promedio de días con clientes por semana × 30/7). Reemplaza los 30 días fijos. */
 function invHuProm(x){ return x&&x.dc ? Math.round(x.hd/x.dc) : 0; }
@@ -1846,7 +1859,7 @@ function invEmailSemanal(M){
   const B=M.bodegas, hotel=B.filter(b=>!b.rest), rest=B.filter(b=>b.rest);
   const S=M.semanas.map(s=>invCalcSemana(s,B)), A=S[S.length-1], P=S.length>1?S[S.length-2]:null;
   const V4=invCalcVarias(S,B), hd4=V4.hd, g4=V4.gastoHotel, prom4=V4.cph;
-  const PO=M.pctOtros!=null?M.pctOtros:0.35, F=1+PO, pTxt=Math.round(PO*100)+"%", tot=v=>v===null||v===undefined?null:v*F;
+  const pTxt=invPctTxt(), T=x=>x&&x.cph!==null&&x.cph!==undefined?x.cphTot:null;
   const td='style="padding:6px 8px;border-bottom:1px solid #e5e0d5;font-size:13px"', tdr='style="padding:6px 8px;border-bottom:1px solid #e5e0d5;font-size:13px;text-align:right"';
   const th='style="text-align:left;padding:6px 8px;border-bottom:2px solid #2a6f77;font-size:12px;color:#5c6b6e"', thr='style="text-align:right;padding:6px 8px;border-bottom:2px solid #2a6f77;font-size:12px;color:#5c6b6e"';
   const tf='style="padding:7px 8px;border-top:2px solid #2a6f77;background:#e6f2f3;font-size:13px"', tfr='style="padding:7px 8px;border-top:2px solid #2a6f77;background:#e6f2f3;font-size:13px;text-align:right"';
@@ -1858,8 +1871,8 @@ function invEmailSemanal(M){
   const dias=M.semanas[M.semanas.length-1].dias.map(d=>{ const gh=d.filas.filter(x=>hotel.some(b=>b.codigo===x.cod)).reduce((t,x)=>t+x.gasto,0); const c=invCphDia(d,B); const nC=hotel.filter(b=>d.filas.some(x=>x.cod===b.codigo&&x.pax)).length; return {d, fecha:d.fecha, hu:d.huespedes, gh, ok:c!==null, c, nC}; });
   const maxC=Math.max(0.01,...dias.map(d=>d.c||0));
   const filasD=dias.map(d=>`<tr${d.ok?"":' style="color:#8a8578"'}><td ${td}>${invDiaCorto(d.fecha)}</td><td ${tdr}>${d.hu||"—"}</td><td ${tdr}>${invDinero(d.gh)}</td><td ${tdr}><b>${d.c===null?"—":invDinero(d.c)}</b></td><td ${td}>${d.ok?`<div style="background:#2a6f77;height:10px;border-radius:3px;width:${Math.round(150*Math.max(0,d.c||0)/maxC)}px"></div><span style="font-size:11px;color:#8a8578">${d.nC} de ${hotel.length} bodegas</span>`:`<span style="font-size:11px;color:#8a6512">sin personas en las bases: su gasto suma a la semana</span>`}</td></tr>`).join("");
-  const filasS=S.map(x=>`<tr><td ${td}>${x.ini} al ${x.fin}${(x.dc||0)<7?` <span style="color:#8a8578;font-size:11px">(${x.dc||0} de 7 días con clientes)</span>`:""}</td><td ${tdr}>${x.hd}</td><td ${tdr}>${invDinero(x.gastoHotel)}</td><td ${tdr}>${invDinero(x.cph)}</td><td ${tdr}><b>${invDinero(tot(x.cph))}</b></td></tr>`).join("");
-  const huProm=invHuProm(V4), diasMes=invDiasMes(V4,S.length), pres=prom4!==null?huProm*diasMes*prom4*F:null;
+  const filasS=S.map(x=>`<tr><td ${td}>${x.ini} al ${x.fin}${(x.dc||0)<7?` <span style="color:#8a8578;font-size:11px">(${x.dc||0} de 7 días con clientes)</span>`:""}</td><td ${tdr}>${x.hd}</td><td ${tdr}>${invDinero(x.gastoHotel)}</td><td ${tdr}>${invDinero(x.cph)}</td><td ${tdr}><b>${invDinero(T(x))}</b></td></tr>`).join("");
+  const huProm=invHuProm(V4), diasMes=invDiasMes(V4,S.length), pres=prom4!==null?huProm*diasMes*T(V4):null;
   const top=M.prods.filter(p=>!p.venta&&p.cu!==null).slice(0,10);
   const nomB=c=>(B.find(b=>b.codigo===c)||{}).nombre||c;
   const filasT=top.map((t,i)=>`<tr><td ${td}>${i+1}. ${t.nombre}</td><td ${td}>${nomB(t.cod)}</td><td ${tdr}>${invFmt(t.q)} ${t.unidad}</td><td ${tdr}><b>${invDinero(t.q*t.cu)}</b></td></tr>`).join("");
@@ -1870,22 +1883,22 @@ function invEmailSemanal(M){
     <p>Reporte semanal de costos de alimentos y bebidas del <b>${M.ini}</b> al <b>${M.fin}</b>.</p>
     <p style="background:#e6f2f3;border-radius:8px;padding:10px 12px;margin:8px 0 12px">Responde a: <b>¿cuánto nos cuesta atender a un huésped durante un día en el todo incluido?</b> Ese valor es el que se usa para el presupuesto.</p>
     <table style="border-collapse:separate;border-spacing:8px 0;margin:0 -8px;width:100%"><tr>
-      ${kpi("Costo total por huésped al día", invDinero(tot(A.cph)), `A&B ${invDinero(A.cph)} + otros ítems ${pTxt} ${invDinero(A.cph===null?null:A.cph*PO)} · ${pct(invVar(A.cph,P&&P.cph))} vs semana anterior`)}
-      ${kpi("Promedio de las últimas "+S.length+" semanas", invDinero(tot(prom4)), `Con otros ítems ${pTxt} · valor sugerido para presupuestar`)}
+      ${kpi("Costo total por huésped al día", invDinero(T(A)), `A&B ${invDinero(A.cph)} + otros ítems (${pTxt}) ${invDinero(A.otros)} · ${pct(invVar(A.cph,P&&P.cph))} vs semana anterior`)}
+      ${kpi("Promedio de las últimas "+S.length+" semanas", invDinero(T(V4)), `Con otros ítems (${pTxt}) · valor sugerido para presupuestar`)}
       ${kpi("Huéspedes-día de la semana", String(A.hd), `≈ ${invHuProm(A)} huéspedes por día con clientes · ${A.dc||0} de 7 días con clientes`)}</tr></table>
-    ${pres!==null?`<p style="margin:12px 0 0">Ejemplo de presupuesto: ${huProm} huéspedes por día con clientes × ${diasMes} días de operación al mes × ${invDinero(tot(prom4))} = <b>${invDinero(pres)}</b> al mes. En el Excel (hoja "Costo del servicio") puedes cambiar los huéspedes y los días.</p>`:""}
+    ${pres!==null?`<p style="margin:12px 0 0">Ejemplo de presupuesto: ${huProm} huéspedes por día con clientes × ${diasMes} días de operación al mes × ${invDinero(T(V4))} = <b>${invDinero(pres)}</b> al mes. En el Excel (hoja "Costo del servicio") puedes cambiar los huéspedes y los días.</p>`:""}
     ${A.mpHotel>0?`<p style="margin:8px 0 0">Mise en place: <b>${invDinero(A.mpHotel)}</b> de gasto en días sin personas en la base de la bodega. Ya está sumado al costo de la semana; la causa de cada caso se confirma con A&amp;B (hoja "Alertas").</p>`:""}
     <h3 style="margin:18px 0 4px;font-size:15px;color:#1f4e5f">¿En qué se va el costo de un huésped?</h3>
     <table style="border-collapse:collapse;width:100%"><thead><tr><th ${th}>Bodega (base de personas)</th><th ${thr}>Gasto semana</th><th ${thr}>Personas semana</th><th ${thr}>Costo por pax</th><th ${thr}>% del costo</th><th ${thr}>Var. vs sem. ant.</th></tr></thead>
     <tbody>${filasH}<tr style="background:#f5f3ee"><td ${td}><b>Suma A&amp;B por pax (inventario)</b></td><td ${tdr}><b>${invDinero(A.gastoHotel)}</b></td><td ${tdr}></td><td ${tdr}><b>${invDinero(A.cph)}</b></td><td ${tdr}>100%</td><td ${tdr}>${pct(invVar(A.cph,P&&P.cph))}</td></tr>
-    <tr><td ${td}>Otros ítems (+${pTxt})</td><td ${tdr}>${invDinero(A.gastoHotel*PO)}</td><td ${tdr}></td><td ${tdr}>${invDinero(A.cph===null?null:A.cph*PO)}</td><td ${tdr}></td><td ${tdr}></td></tr></tbody>
-    <tfoot><tr><td ${tf}><b>COSTO POR HUÉSPED AL DÍA</b></td><td ${tfr}><b>${invDinero(A.gastoHotel*F)}</b></td><td ${tfr}></td><td ${tfr}><b>${invDinero(tot(A.cph))}</b></td><td ${tfr}></td><td ${tfr}></td></tr></tfoot></table>
+    <tr><td ${td}>Otros ítems (${pTxt})</td><td ${tdr}>${invDinero(A.gastoOtros)}</td><td ${tdr}></td><td ${tdr}>${invDinero(A.otros)}</td><td ${tdr}></td><td ${tdr}></td></tr></tbody>
+    <tfoot><tr><td ${tf}><b>COSTO POR HUÉSPED AL DÍA</b></td><td ${tfr}><b>${invDinero(A.gastoHotel+A.gastoOtros)}</b></td><td ${tfr}></td><td ${tfr}><b>${invDinero(T(A))}</b></td><td ${tfr}></td><td ${tfr}></td></tr></tfoot></table>
     <p style="color:#5c6b6e;font-size:12px;margin:4px 0 0">Cada bodega se divide para las personas que realmente atiende: Cocina Central ÷ personas de almuerzo + cena; Plaza Paraíso ÷ personas de desayuno; Chiringuito y Sunset Bar Suministros ÷ personas atendidas en el día (adultos + niños); Sunset Bar Bebidas ÷ personas atendidas en el día (adultos). Costo por pax de la semana = todo el gasto de la semana ÷ todas las personas de su base (incluye días sin aprobar, sin cerrar y sin personas). El costo por huésped es la suma de esos costos por pax más ${pTxt} de otros ítems (costos del todo incluido que no pasan por el inventario).</p>
     <h3 style="margin:18px 0 4px;font-size:15px;color:#1f4e5f">Día por día (suma A&amp;B por pax, sin otros ítems)</h3>
     <table style="border-collapse:collapse;width:100%;max-width:640px"><thead><tr><th ${th}>Día</th><th ${thr}>Huéspedes</th><th ${thr}>Gasto hotel</th><th ${thr}>Por huésped</th><th ${th}></th></tr></thead><tbody>${filasD}</tbody></table>
     <h3 style="margin:18px 0 4px;font-size:15px;color:#1f4e5f">Últimas ${S.length} semanas</h3>
     <table style="border-collapse:collapse;width:100%;max-width:720px"><thead><tr><th ${th}>Semana</th><th ${thr}>Huéspedes-día</th><th ${thr}>Gasto hotel</th><th ${thr}>A&amp;B por huésped</th><th ${thr}>Total (+${pTxt})</th></tr></thead><tbody>${filasS}</tbody>
-    <tfoot><tr><td ${tf}><b>Promedio</b></td><td ${tfr}>${hd4}</td><td ${tfr}>${invDinero(g4)}</td><td ${tfr}>${invDinero(prom4)}</td><td ${tfr}><b>${invDinero(tot(prom4))}</b></td></tr></tfoot></table>
+    <tfoot><tr><td ${tf}><b>Promedio</b></td><td ${tfr}>${hd4}</td><td ${tfr}>${invDinero(g4)}</td><td ${tfr}>${invDinero(prom4)}</td><td ${tfr}><b>${invDinero(T(V4))}</b></td></tr></tfoot></table>
     <h3 style="margin:18px 0 4px;font-size:15px;color:#1f4e5f">La Almeja Playera (aparte, no entra en el costo del hotel)</h3>
     <table style="border-collapse:collapse;width:100%;max-width:640px"><thead><tr><th ${th}>Bodega</th><th ${thr}>Tickets</th><th ${thr}>Gasto</th><th ${thr}>Costo por ticket</th></tr></thead><tbody>${filasR}</tbody>
     <tfoot><tr><td ${tf}><b>Total</b></td><td ${tfr}><b>${A.restTickets}</b></td><td ${tfr}><b>${invDinero(A.restGasto)}</b></td><td ${tfr}>${A.cpt===null?"—":invDinero(A.cpt)}</td></tr></tfoot></table>
@@ -1949,7 +1962,9 @@ async function invExcelSemanal(M){
   const V=invCalcVarias(S,B), P=S.length>1?S[S.length-2]:null;
   const PO=M.pctOtros!=null?M.pctOtros:0.35, FO=1+PO;
   const PCT_FILA=7; // fila fija de "Incremento por otros ítems" en "Costo del servicio" (la usan las otras hojas)
-  const PCT=`${q("Costo del servicio")}!$B$${PCT_FILA}`;
+  const PCT=`${q("Costo del servicio")}!$B$${PCT_FILA}`, PCT2_FILA=PCT_FILA+1, PCT2=`${q("Costo del servicio")}!$B$${PCT2_FILA}`;
+  const pctRef=b=>INV_PCT_OTROS_BAJO.includes(b.codigo)?PCT2:PCT;
+  const otrosF=(col0,f)=>hotel.map((b,i)=>`N(${L(col0+i)}${f})*${pctRef(b)}`).join("+")||"0";
   // ---------- Detalle diario (la base) ----------
   const colsDet=[{h:"Fecha",w:12,al:"center"},{h:"Bodega",w:28},{h:"Grupo",w:18},{h:"Estado del día",w:20},{h:"Personas (base)",w:12,fmt:"#,##0",al:"center"},{h:"Gasto (consumo + merma)",w:15,fmt:XL.dinero},{h:"De eso, merma",w:12,fmt:XL.dinero},{h:"Costo por pax",w:13,fmt:XL.dinero},{h:"Venta (facturado)",w:14,fmt:XL.dinero},{h:"¿Se incluye?",w:10,al:"center"},{h:"Base de personas",w:30},{h:"Tipo de gasto",w:15,al:"center"}];
   // ---------- Día por día ----------
@@ -1974,8 +1989,9 @@ async function invExcelSemanal(M){
     hotel.forEach(b=>{ const nom=b.nombre.replace(/"/g,'""'); const x=d.filas.find(y=>y.cod===b.codigo)||{gasto:0,pax:0};
       vals.push(xlF(`IFERROR(SUMIFS(${rDet("F")},${rDet("A")},$A${f},${rDet("B")},"${nom}")/SUMIFS(${rDet("E")},${rDet("A")},$A${f},${rDet("B")},"${nom}"),"")`, x.pax?x.gasto/x.pax:"")); });
     vals.push(xlF(`SUM(${L(3)}${f}:${L(2+nH)}${f})`, cphD||0));
-    vals.push(xlF(`${L(cSum)}${f}*${PCT}`, (cphD||0)*PO));
-    vals.push(xlF(`${L(cSum)}${f}+${L(cOtr)}${f}`, (cphD||0)*FO));
+    const cphTD=invCphDiaTot(d,B);
+    vals.push(xlF(otrosF(3,f), (cphTD||0)-(cphD||0)));
+    vals.push(xlF(`${L(cSum)}${f}+${L(cOtr)}${f}`, cphTD||0));
     vals.push(xlF(`COUNT(${L(3)}${f}:${L(2+nH)}${f})&" de ${nH}"`, `${hotel.filter(b=>d.filas.some(x=>x.cod===b.codigo&&x.pax)).length} de ${nH}`));
     vals.push(xlF(`SUMIFS(${rDet("F")},${rDet("A")},$A${f},${rDet("C")},"La Almeja Playera")`, null));
     vals.push(xlF(`SUMIFS(${rDet("E")},${rDet("A")},$A${f},${rDet("C")},"La Almeja Playera")`, null));
@@ -1985,7 +2001,7 @@ async function invExcelSemanal(M){
   const y1=f-1;
   { const vals=["SEMANA","(gasto ÷ personas)"];
     hotel.forEach(b=>{ const nom=b.nombre.replace(/"/g,'""'); vals.push(xlF(`IFERROR(SUMIFS(${rDet("F")},${rDet("B")},"${nom}")/SUMIFS(${rDet("E")},${rDet("B")},"${nom}"),"")`, A.cpb[b.codigo]===null?"":A.cpb[b.codigo])); });
-    vals.push(xlF(`SUM(${L(3)}${f}:${L(2+nH)}${f})`, A.cph||0)); vals.push(xlF(`${L(cSum)}${f}*${PCT}`, (A.cph||0)*PO)); vals.push(xlF(`${L(cSum)}${f}+${L(cOtr)}${f}`, (A.cph||0)*FO));
+    vals.push(xlF(`SUM(${L(3)}${f}:${L(2+nH)}${f})`, A.cph||0)); vals.push(xlF(otrosF(3,f), A.otros||0)); vals.push(xlF(`${L(cSum)}${f}+${L(cOtr)}${f}`, A.cphTot||0));
     vals.push(xlF(`COUNT(${L(3)}${f}:${L(2+nH)}${f})&" de ${nH}"`, `${A.nCalc} de ${nH}`));
     vals.push(xlF(`SUM(${L(cAG)}${y0}:${L(cAG)}${y1})`, A.restGasto)); vals.push(xlF(`SUM(${L(cAT)}${y0}:${L(cAT)}${y1})`, A.restTickets)); vals.push(xlF(`IFERROR(${L(cAG)}${f}/${L(cAT)}${f},"")`, A.cpt));
     vals.push(xlF(`SUM(${L(cAC+1)}${y0}:${L(cAC+1)}${y1})`, A.mpHotel||0));
@@ -1997,10 +2013,10 @@ async function invExcelSemanal(M){
   // Últimas semanas (valores calculados por la app con el mismo método)
   f=5; const s0=f; const cSS=4+nH, cST=cSS+1, cSG=cSS+2;
   for(const x of S){ const vals=[`${x.ini} al ${x.fin}`, x.dc||0, x.hd, ...hotel.map(b=>x.cpb[b.codigo]===null?"":x.cpb[b.codigo])];
-    vals.push(xlF(`SUM(${L(4)}${f}:${L(3+nH)}${f})`, x.cph||0)); vals.push(xlF(`${L(cSS)}${f}*(1+${PCT})`, (x.cph||0)*FO)); vals.push(x.gastoHotel); vals.push(x.mpHotel||0);
+    vals.push(xlF(`SUM(${L(4)}${f}:${L(3+nH)}${f})`, x.cph||0)); vals.push(xlF(`${L(cSS)}${f}+${otrosF(4,f)}`, x.cphTot||0)); vals.push(x.gastoHotel); vals.push(x.mpHotel||0);
     xlFila(wsSem,f,colsSem,vals, x===A?{bold:true}:null); f++; }
   const s1=f-1;
-  totalRow(wsSem,f,colsSem,[`PERÍODO (${S.length} semanas juntas)`,xlF(`SUM(B${s0}:B${s1})`,V.dc||0),xlF(`SUM(C${s0}:C${s1})`,V.hd),...hotel.map(b=>V.cpb[b.codigo]===null?"":V.cpb[b.codigo]),xlF(`SUM(${L(4)}${f}:${L(3+nH)}${f})`,V.cph||0),xlF(`${L(cSS)}${f}*(1+${PCT})`,(V.cph||0)*FO),xlF(`SUM(${L(cSG)}${s0}:${L(cSG)}${s1})`,V.gastoHotel),xlF(`SUM(${L(cSG+1)}${s0}:${L(cSG+1)}${s1})`,V.mpHotel||0)]);
+  totalRow(wsSem,f,colsSem,[`PERÍODO (${S.length} semanas juntas)`,xlF(`SUM(B${s0}:B${s1})`,V.dc||0),xlF(`SUM(C${s0}:C${s1})`,V.hd),...hotel.map(b=>V.cpb[b.codigo]===null?"":V.cpb[b.codigo]),xlF(`SUM(${L(4)}${f}:${L(3+nH)}${f})`,V.cph||0),xlF(`${L(cSS)}${f}+${otrosF(4,f)}`,V.cphTot||0),xlF(`SUM(${L(cSG)}${s0}:${L(cSG)}${s1})`,V.gastoHotel),xlF(`SUM(${L(cSG+1)}${s0}:${L(cSG+1)}${s1})`,V.mpHotel||0)]);
   const filaPromSem=f;
   const notaSem=wsSem.getCell(f+2,1); wsSem.mergeCells(f+2,1,f+2,colsSem.length);
   notaSem.value="Costo por pax de cada bodega en la semana = todo su gasto ÷ todas las personas de su base. La fila PERÍODO junta las semanas (gasto total ÷ personas totales), no es el promedio de los promedios."; notaSem.font={italic:true,size:9,color:{argb:"FF5C6B6E"}};
@@ -2016,26 +2032,28 @@ async function invExcelSemanal(M){
     ws.getRow(f).height=opt&&opt.big?24:(opt&&opt.nota&&opt.nota.length>70?28:18); return f++; };
   caja("Método: cada bodega se divide para las personas que realmente atiende (Cocina Central ÷ almuerzo + cena; Plaza Paraíso ÷ desayuno; Chiringuito y Sunset Bar Suministros ÷ personas atendidas adultos + niños; Sunset Bar Bebidas ÷ personas atendidas adultos). El costo por huésped es la suma de esos costos por pax más el % de otros ítems. La Almeja va aparte, por ticket.",XL.azulClaro,48);
   seccion("1. Resultado de la semana");
-  const rPc=kv("Incremento por otros ítems", PO, "0%", {input:true,nota:"Otros costos del todo incluido que no pasan por el inventario. Puedes cambiar el porcentaje."});
+  const rPc=kv("Otros ítems: Cocina Central, Plaza y Chiringuito", PO, "0%", {input:true,nota:"Otros costos del todo incluido que no pasan por el inventario, sobre el costo por pax de cada bodega. Puedes cambiar el porcentaje."});
   if(rPc!==PCT_FILA) throw new Error("Fila de otros ítems fuera de lugar");
+  const rPc2=kv("Otros ítems: Sunset Bar Bebidas y Suministros", invPctOtrosBajo(), "0%", {input:true,nota:"Porcentaje de las bodegas del Sunset Bar (Gerencia, 17/12/2026)."});
+  if(rPc2!==PCT2_FILA) throw new Error("Fila de otros ítems Sunset fuera de lugar");
   const DIA=q("Día por día"), SEM=q("Últimas semanas");
   const rCo=kv("Suma A&B por pax (inventario)", xlF(`${DIA}!${L(cSum)}${filaTotDia}`,A.cph||0), XL.dinero, {bold:true,nota:"Suma de los costos por pax de las bodegas del hotel en la semana (detalle en la sección 2)."});
-  const rOt=kv("Otros ítems", xlF(`B${rCo}*B${rPc}`,(A.cph||0)*PO), XL.dinero);
-  const rCT=kv("COSTO TOTAL POR HUÉSPED AL DÍA", xlF(`B${rCo}+B${rOt}`,(A.cph||0)*FO), XL.dinero, {bold:true,big:true});
-  const rAn=kv("Semana anterior (total)", xlF(`IFERROR(${SEM}!${L(cST)}${s1-1},"")`,P&&P.cph!==null?P.cph*FO:null), XL.dinero);
+  const rOt=kv("Otros ítems", xlF(hotel.map((b,i)=>`N(${SEM}!${L(4+i)}${s1})*${INV_PCT_OTROS_BAJO.includes(b.codigo)?"$B$"+rPc2:"$B$"+rPc}`).join("+")||"0",A.otros||0), XL.dinero, {nota:"Costo por pax de cada bodega × su porcentaje."});
+  const rCT=kv("COSTO TOTAL POR HUÉSPED AL DÍA", xlF(`B${rCo}+B${rOt}`,A.cphTot||0), XL.dinero, {bold:true,big:true});
+  const rAn=kv("Semana anterior (total)", xlF(`IFERROR(${SEM}!${L(cST)}${s1-1},"")`,P&&P.cph!==null?P.cphTot:null), XL.dinero);
   kv("Variación vs semana anterior", xlF(`IFERROR(B${rCT}/B${rAn}-1,"")`,null), '+0.0%;[Red]-0.0%;0.0%');
-  const rPr=kv(`Período de las últimas ${S.length} semanas (total)`, xlF(`IFERROR(${SEM}!${L(cST)}${filaPromSem},"")`,(V.cph||0)*FO), XL.dinero, {bold:true,nota:"Gasto total ÷ personas totales de las semanas juntas: más estable que una sola semana; es el valor sugerido para presupuestar."});
+  const rPr=kv(`Período de las últimas ${S.length} semanas (total)`, xlF(`IFERROR(${SEM}!${L(cST)}${filaPromSem},"")`,V.cphTot||0), XL.dinero, {bold:true,nota:"Gasto total ÷ personas totales de las semanas juntas: más estable que una sola semana; es el valor sugerido para presupuestar."});
   const rMx=kv(`Semana más cara de las últimas ${S.length} (total)`, xlF(`MAX(${SEM}!${L(cST)}${s0}:${L(cST)}${s1})`,null), XL.dinero);
   kv("Huéspedes-día de la semana (referencia)", A.hd, "#,##0", {nota:`Servicio con más personas en Cocina Central, sumado por día. No se usa en el cálculo. Días con clientes: ${A.dc||0} de 7 (los días en cero no cuentan en los promedios).`});
   // ---- Gráficos (2 × 2) ----
   try{
     const din=v=>"$"+(Math.round(v*100)/100).toFixed(2);
     const corta=f=>{ const d=new Date(f+"T12:00:00"); return d.getDate()+"/"+(d.getMonth()+1); };
-    const pT=Math.round(PO*100)+"%", t=v=>v===null||v===undefined?null:v*FO;
-    const gA=invSvgBarrasV("Costo total por huésped al día", `Últimas ${S.length} semanas · incluye +${pT} otros ítems · línea: período`, S.map((x,i)=>({label:`${corta(x.ini)} al\n${corta(x.fin)}`, value:t(x.cph), color:i===S.length-1?INV_G.oscuro:INV_G.azul})), din, V.cph?{value:V.cph*FO,label:"Período "+din(V.cph*FO)}:null);
-    const gB=invSvgBarrasV("Costo total por huésped, día por día", `Semana del ${corta(M.ini)} al ${corta(M.fin)} · incluye +${pT} otros ítems`, semA.dias.map(d=>{ const c=invCphDia(d,B);
-        return {label:invDiaCorto(d.fecha).replace(/,\s*/," \n").replace(/\s+de\s+/," "), value: c===null? null : c*FO, nota:"sin personas"}; }), din, A.cph?{value:A.cph*FO,label:"Semana "+din(A.cph*FO)}:null);
-    const ctot=(A.cph||0)*FO; const distT=[...hotel.map(b=>({label:b.nombre, value:A.cpb[b.codigo]||0})), {label:`OTROS ÍTEMS (+${pT})`, value:(A.cph||0)*PO, color:INV_G.acento}].sort((a,c)=>c.value-a.value);
+    const pT=invPctTxt();
+    const gA=invSvgBarrasV("Costo total por huésped al día", `Últimas ${S.length} semanas · incluye otros ítems (${pT}) · línea: período`, S.map((x,i)=>({label:`${corta(x.ini)} al\n${corta(x.fin)}`, value:x.cph===null?null:x.cphTot, color:i===S.length-1?INV_G.oscuro:INV_G.azul})), din, V.cph?{value:V.cphTot,label:"Período "+din(V.cphTot)}:null);
+    const gB=invSvgBarrasV("Costo total por huésped, día por día", `Semana del ${corta(M.ini)} al ${corta(M.fin)} · incluye otros ítems (${pT})`, semA.dias.map(d=>{ const c=invCphDiaTot(d,B);
+        return {label:invDiaCorto(d.fecha).replace(/,\s*/," \n").replace(/\s+de\s+/," "), value: c, nota:"sin personas"}; }), din, A.cph?{value:A.cphTot,label:"Semana "+din(A.cphTot)}:null);
+    const ctot=A.cphTot||0; const distT=[...hotel.map(b=>({label:b.nombre, value:A.cpb[b.codigo]||0})), {label:"OTROS ÍTEMS", value:A.otros||0, color:INV_G.acento}].sort((a,c)=>c.value-a.value);
     const gC=invSvgBarrasH("¿En qué se va el costo de un huésped?", `Costo por pax de cada bodega · total ${din(ctot)}`, distT.map(x=>({...x, texto:`${din(x.value)} · ${ctot?Math.round(100*x.value/ctot):0}%`})), din);
     const top=M.prods.filter(p=>!p.venta&&p.cu!==null&&p.q>0).slice(0,8);
     const gD=invSvgBarrasH("Productos que más pesan en el costo", "Gasto de la semana (todo incluido)", top.map(p=>({label:p.nombre, value:p.q*p.cu})), din);
@@ -2057,8 +2075,10 @@ async function invExcelSemanal(M){
   const cT=[{},{},{fmt:XL.dinero},{},{fmt:XL.dinero},{fmt:"0%",al:"center"},{fmt:XL.dinero}];
   const rSub=f; xlFila(ws,f,cT,["Suma A&B por pax (inventario)","",xlF(`SUM(C${b0}:C${b1})`,A.gastoHotel),"",xlF(`SUM(E${b0}:E${b1})`,A.cph||0),xlF(`SUM(F${b0}:F${b1})`,1),xlF(`SUM(G${b0}:G${b1})`,V.cph||0)],{bg:XL.gris,bold:true});
   ws.getRow(f).eachCell(c=>{ c.border={top:{style:"thin",color:{argb:XL.azul}}}; }); f++;
-  const rOtr=f; xlFila(ws,f,cT,[xlF(`"Otros ítems (+"&TEXT($B$${rPc},"0%")&")"`,`Otros ítems (+${Math.round(PO*100)}%)`),"",xlF(`C${rSub}*$B$${rPc}`,A.gastoHotel*PO),"",xlF(`E${rSub}*$B$${rPc}`,(A.cph||0)*PO),"",xlF(`G${rSub}*$B$${rPc}`,(V.cph||0)*PO)],{bg:"FFFCEBD9",color:"FF8A4B12"}); f++;
-  totalRow(ws,f,cT,["COSTO POR HUÉSPED AL DÍA","",xlF(`C${rSub}+C${rOtr}`,A.gastoHotel*FO),"",xlF(`E${rSub}+E${rOtr}`,(A.cph||0)*FO),"",xlF(`G${rSub}+G${rOtr}`,(V.cph||0)*FO)]); f++;
+  const pB=hotel.map((b,i)=>({r:b0+i, c:INV_PCT_OTROS_BAJO.includes(b.codigo)?`$B$${rPc2}`:`$B$${rPc}`}));
+  const sumP=col=>pB.map(o=>`N(${col}${o.r})*${o.c}`).join("+")||"0";
+  const rOtr=f; xlFila(ws,f,cT,[xlF(`"Otros ítems ("&TEXT($B$${rPc},"0%")&" comida · "&TEXT($B$${rPc2},"0%")&" Sunset Bar)"`,`Otros ítems (${invPctTxt()})`),"",xlF(sumP("C"),A.gastoOtros),"",xlF(sumP("E"),A.otros||0),"",xlF(sumP("G"),V.otros||0)],{bg:"FFFCEBD9",color:"FF8A4B12"}); f++;
+  totalRow(ws,f,cT,["COSTO POR HUÉSPED AL DÍA","",xlF(`C${rSub}+C${rOtr}`,A.gastoHotel+A.gastoOtros),"",xlF(`E${rSub}+E${rOtr}`,A.cphTot||0),"",xlF(`G${rSub}+G${rOtr}`,V.cphTot||0)]); f++;
   const nt=ws.getCell(f,1); ws.mergeCells(f,1,f,7); nt.value="Costo por pax de cada bodega = todo el gasto de la semana ÷ todas las personas de su base (incluye días sin aprobar y sin cerrar). Los días sin personas no entran en el divisor; su gasto es mise en place y sí se suma. La suma de las bodegas es el costo A&B por huésped; el total suma los otros ítems.";
   nt.font={size:9,italic:true,color:{argb:"FF5C6B6E"}}; nt.alignment={wrapText:true}; ws.getRow(f).height=30; f++;
   kv("Mise en place incluido (días sin personas)", xlF(`SUMIFS(${rDet("F")},${rDet("C")},"Hotel",${rDet("L")},"Mise en place")`,A.mpHotel||0), XL.dinero, {nota:"Gasto de bodegas del hotel en días sin personas en su base. Ya está sumado al costo; A&B confirma la causa en la hoja \"Alertas\"."});
@@ -3659,13 +3679,13 @@ function InventarioCostos({user,toast}){
         </table></div>;
       return <div>
         {tabla("Hotel — costo por persona atendida (base de personas de cada bodega)", RC.hotel, "PAX (base)", "Costo por PAX", RC.totHotel.gasto, RC.totHotel.cpp)}
-        {(()=>{ const CH=invCostoHuespedDia(datos); const pc=Math.round(CH.pct*100)+"%";
+        {(()=>{ const CH=invCostoHuespedDia(datos); const pc=CH.pctTxt;
           const fl=(etq,g,c,st)=><tr style={st}><td style={{...td,textAlign:"left",...(st&&st.fontWeight?{fontWeight:800}:{})}}>{etq}</td><td style={{...td,fontWeight:st&&st.fontWeight?800:400}}>{invDinero(g)}</td><td style={{...td,fontWeight:st&&st.fontWeight?800:700}}>{c===null?"—":invDinero(c)}</td></tr>;
           return <div style={{overflowX:"auto",marginBottom:14,maxWidth:560}}>
             <div style={{fontWeight:800,color:"var(--ocean-d)",margin:"6px 0 4px"}}>Costo por huésped del día ({CH.nCalc} de {CH.nHotel} bodegas con personas)</div>
             <table style={{width:"100%",borderCollapse:"collapse"}}>
               <thead><tr><th style={{...th,textAlign:"left"}}></th><th style={th}>Gasto del día</th><th style={th}>Por huésped</th></tr></thead>
-              <tbody>{fl("Suma A&B por pax (inventario)",CH.gasto,CH.cph,{background:"#f5f3ee"})}{fl(`Otros ítems (+${pc})`,CH.gastoOtros,CH.otros,{background:"#fcebd9",color:"#8a4b12"})}{fl("TOTAL",CH.gastoTotal,CH.total,{background:"#e6f2f3",fontWeight:800})}</tbody></table>
+              <tbody>{fl("Suma A&B por pax (inventario)",CH.gasto,CH.cph,{background:"#f5f3ee"})}{fl(`Otros ítems (${pc})`,CH.gastoOtros,CH.otros,{background:"#fcebd9",color:"#8a4b12"})}{fl("TOTAL",CH.gastoTotal,CH.total,{background:"#e6f2f3",fontWeight:800})}</tbody></table>
             {invNotaEmitido(fecha) ? <div className="banner" style={{background:"#e6f2f3",borderColor:"#cfe3e5",color:"#1f4e5f",marginTop:6}}>{invNotaEmitido(fecha)}</div>
               : invNotaAcumulado(datos) && <div className="banner" style={{background:"#fff3d6",borderColor:"#e8d9ae",color:"#8a6512",marginTop:6}}>{invNotaAcumulado(datos)}</div>}
             <div className="hint" style={{marginTop:4}}>Por huésped = suma de los costos por PAX de las bodegas del hotel (cada una ÷ su base de personas). Otros ítems = {pc} por costos del todo incluido que no pasan por el inventario.{CH.neg?<b style={{color:INV_COLOR_NEG.fg}}> Hay bodegas con gasto negativo: el costo del día no es confiable hasta corregirlas.</b>:null}</div></div>; })()}
@@ -4098,7 +4118,7 @@ function TopBar({user,onLogout}){
 /* Versión de la app. Si alguien tiene abierta una versión anterior (la página
    quedó abierta desde antes de publicar un cambio), se le avisa para recargar:
    así todos usan las mismas reglas de cálculo y la misma lista. */
-const APP_BUILD = "2026-12-14a";
+const APP_BUILD = "2026-12-17a";
 function useVersionNueva(){
   const [nueva,setNueva]=useState(false);
   useEffect(()=>{ if(typeof location==="undefined" || location.protocol==="file:") return;
