@@ -750,7 +750,6 @@ let USERS=[
   {id:'c4',nombre:'Lady',pin:'',rol:'colaborador',areas:['Recepción Apertura','Recepción Cierre']},
   {id:'c5',nombre:'Jonathan Mazzini',pin:'',rol:'colaborador',areas:['Recepción Apertura','Recepción Cierre']},
   {id:'c6',nombre:'Daniel Guevara',pin:'',rol:'colaborador',areas:['Áreas Públicas']},
-  {id:'c7',nombre:'Dary Hidalgo',pin:'',rol:'colaborador',areas:['Áreas Públicas']},
   {id:'c8',nombre:'Jocelyn',pin:'',rol:'colaborador',areas:['Habitaciones']},
   {id:'c9',nombre:'Justin',pin:'',rol:'colaborador',areas:['Habitaciones']},
   {id:'c10',nombre:'Shirley Fuentes',pin:'',rol:'colaborador',areas:['Apertura Cocina','Cocina Central','Chiringuito','Servicio A la Carta','Servicio Buffet','Servicio Buffet Plaza','Sunset Bar','Sunset Deck']},
@@ -762,7 +761,6 @@ let USERS=[
   {id:'c16',nombre:'Josue Aquino',pin:'',rol:'colaborador',areas:['Compras / Bodega Apertura','Compras / Bodega Cierre']},
   {id:'c17',nombre:'Departamento Compras',pin:'',rol:'colaborador',areas:['Compras / Bodega Apertura','Compras / Bodega Cierre']},
   {id:'c18',nombre:'Eventual',pin:'',rol:'colaborador',areas:['Áreas Públicas','Servicio A la Carta','Sunset Bar','Sunset Deck','Chiringuito','Apertura Spa','Cierre Spa']},
-  {id:'c19',nombre:'Alejandro Peñaherrera',pin:'',rol:'colaborador',areas:[],inv:true},
   {id:'c20',nombre:'Jeremy Velazco',pin:'',rol:'colaborador',areas:[],inv:true},
   {id:'c22',nombre:'Kathy Leiton',pin:'',rol:'colaborador',areas:[],inv:true},
   {id:'c23',nombre:'Adriana Salazar',pin:'',rol:'colaborador',areas:[],inv:true},
@@ -772,8 +770,8 @@ let USERS=[
   {id:'c26',nombre:'Johan',pin:'',rol:'colaborador',areas:[],inv:true},
   {id:'c32',nombre:'Bryan Vera',pin:'',rol:'colaborador',areas:[],inv:true},
   {id:'c33',nombre:'Daniel García',pin:'',rol:'colaborador',areas:[],inv:true},
-  {id:'c34',nombre:'Alexandra Cruz',pin:'',rol:'colaborador',areas:[],inv:true},
   {id:'c35',nombre:'Fernando Torres',pin:'',rol:'colaborador',areas:[],inv:true},
+  {id:'c36',nombre:'Abel Moreno',pin:'',rol:'colaborador',areas:[],inv:true}, // Supervisor de cocina (18/12/2026)
   // Servicio — agregan el PAX diario
   {id:'c27',nombre:'Daniela Muñoz',pin:'',rol:'colaborador',areas:[],inv:true},
   {id:'c28',nombre:'Julia Toala',pin:'',rol:'colaborador',areas:[],inv:true},
@@ -4118,7 +4116,7 @@ function TopBar({user,onLogout}){
 /* Versión de la app. Si alguien tiene abierta una versión anterior (la página
    quedó abierta desde antes de publicar un cambio), se le avisa para recargar:
    así todos usan las mismas reglas de cálculo y la misma lista. */
-const APP_BUILD = "2026-12-17a";
+const APP_BUILD = "2026-12-18a";
 function useVersionNueva(){
   const [nueva,setNueva]=useState(false);
   useEffect(()=>{ if(typeof location==="undefined" || location.protocol==="file:") return;
